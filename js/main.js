@@ -3978,3 +3978,307 @@ function inputPrimeCheck() {
   primeButton.addEventListener('click', inputPrimeCheck);
   keyboardEl.appendChild(primeButton);
 })();
+
+// =========================================================
+// 新增：一元二次方程求解 ax² + bx + c = 0(提案 #227)
+// 约束对齐：不动显示区 DOM、不改既有函数签名、不引第三方库、不拆文件。
+// =========================================================
+
+/** 解析一个系数输入：空串或非有限数返回 null。 */
+function quadParseCoef(raw) {
+  const s = String(raw === null || raw === undefined ? '' : raw).trim();
+  if (s === '') {
+    return null;
+  }
+  const v = Number(s);
+  return Number.isFinite(v) ? v : null;
+}
+
+/** 清理浮点尾巴并避免 -0：与既有 formatResult 口径一致。 */
+function quadNum(n) {
+  if (typeof formatResult === 'function') {
+    return formatResult(n);
+  }
+  if (!Number.isFinite(n)) {
+    return '错误';
+  }
+  const cleaned = Number(n.toPrecision(12));
+  return String(cleaned === 0 ? 0 : cleaned);
+}
+
+/** 造一个带正负号的虚部文本，如 +1i / -1i / +0i。 */
+function quadImagText(im) {
+  const v = Number(im.toPrecision(12));
+  const abs = Math.abs(v);
+  const sign = v < 0 ? ' - ' : ' + ';
+  const coeff = abs === 1 ? '' : quadNum(abs);
+  return `${sign}${coeff}i`;
+}
+
+/** 计算一元二次方程；返回 { ok, delta, x1, x2, note } 或 { ok:false, reason }。 */
+function solveQuadratic(a, b, c) {
+  if (a === 0) {
+    return { ok: false, reason: 'a = 0，不是一元二次方程' };
+  }
+
+  const delta = b * b - 4 * a * c;
+  const deltaText = quadNum(delta);
+
+  if (delta >= 0) {
+    const sqrtD = Math.sqrt(delta);
+    const x1 = (-b + sqrtD) / (2 * a);
+    const x2 = (-b - sqrtD) / (2 * a);
+    const t1 = quadNum(x1);
+    const t2 = quadNum(x2);
+    return {
+      ok: true,
+      delta: deltaText,
+      x1: t1,
+      x2: t2,
+      note: delta === 0 ? '两个相等实根' : '两个不同实根',
+    };
+  }
+
+  const real = (-b) / (2 * a);
+  const imagAbs = Math.sqrt(-delta) / (2 * a);
+  const realText = quadNum(real);
+  const imagVal = Math.abs(imagAbs);
+
+  // 共轭复根：p ± qi
+  const x1 = `${realText}${quadImagText(imagVal)}`;
+  const x2 = `${realText}${quadImagText(-imagVal)}`;
+  return {
+    ok: true,
+    delta: deltaText,
+    x1,
+    x2,
+    note: '一对共轭复根',
+  };
+}
+
+// 动态生成方程系数录入面板（不修改 index.html，不动显示区 DOM）
+(function installQuadraticPanel() {
+  const host = document.querySelector('main.calculator');
+  const keyboardEl = document.getElementById('keyboard');
+  if (!host || !keyboardEl) {
+    return;
+  }
+
+  // 入口键：追加在等号之前（同本仓其他新增键做法，不动 LAYOUT / KEY_CLASS）
+  const quadToggleButton = document.createElement('button');
+  quadToggleButton.type = 'button';
+  quadToggleButton.className = 'key key--sci';
+  quadToggleButton.textContent = '方程';
+  quadToggleButton.title = '一元二次方程求解 ax² + bx + c = 0';
+  keyboardEl.insertBefore(quadToggleButton, keyboardEl.lastElementChild);
+
+  // 面板
+  const panel = document.createElement('section');
+  panel.setAttribute('aria-label', '一元二次方程求解');
+  panel.style.marginTop = '16px';
+  panel.style.padding = '12px';
+  panel.style.borderRadius = '12px';
+  panel.style.background = 'rgba(255,255,255,0.92)';
+  panel.style.display = 'none';
+  panel.style.textAlign = 'center';
+
+  const title = document.createElement('h3');
+  title.textContent = '一元二次方程  ax² + bx + c = 0';
+  title.style.margin = '0 0 8px';
+  title.style.fontSize = '14px';
+  title.style.color = '#334155';
+  panel.appendChild(title);
+
+  const form = document.createElement('div');
+  form.style.display = 'flex';
+  form.style.gap = '8px';
+  form.style.marginBottom = '8px';
+  form.style.alignItems = 'center';
+
+  function makeField(labelText, placeholder) {
+    const wrap = document.createElement('label');
+    wrap.style.flex = '1';
+    wrap.style.display = 'flex';
+    wrap.style.alignItems = 'center';
+    wrap.style.gap = '4px';
+    wrap.style.fontSize = '13px';
+    wrap.style.color = '#334155';
+
+    const span = document.createElement('span');
+    span.textContent = labelText;
+    span.style.whiteSpace = 'nowrap';
+    span.style.flexShrink = '0';
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.inputMode = 'text';
+    input.placeholder = placeholder;
+    input.setAttribute('aria-label', labelText);
+    input.style.width = '100%';
+    input.style.minWidth = '0';
+    input.style.padding = '4px 6px';
+    input.style.border = '1px solid #9aa4bd';
+    input.style.borderRadius = '6px';
+    input.style.fontSize = '13px';
+    input.style.background = '#fff';
+    input.style.color = '#020202';
+
+    wrap.appendChild(span);
+    wrap.appendChild(input);
+    return { wrap, input };
+  }
+
+  const fieldA = makeField('a', '如 1');
+  const fieldB = makeField('b', '如 -3');
+  const fieldC = makeField('c', '如 2');
+  form.appendChild(fieldA.wrap);
+  form.appendChild(fieldB.wrap);
+  form.appendChild(fieldC.wrap);
+  panel.appendChild(form);
+
+  const actions = document.createElement('div');
+  actions.style.display = 'flex';
+  actions.style.gap = '8px';
+  actions.style.marginBottom = '8px';
+
+  const solveBtn = document.createElement('button');
+  solveBtn.type = 'button';
+  solveBtn.className = 'complex-action-btn';
+  solveBtn.textContent = '求解';
+  solveBtn.style.flex = '1';
+  solveBtn.style.padding = '6px 0';
+  solveBtn.style.border = 'none';
+  solveBtn.style.borderRadius = '8px';
+  solveBtn.style.cursor = 'pointer';
+  solveBtn.style.fontSize = '14px';
+  solveBtn.style.fontWeight = '600';
+  solveBtn.style.background = '#2f6fed';
+  solveBtn.style.color = '#ffffff';
+
+  const resetBtn = document.createElement('button');
+  resetBtn.type = 'button';
+  resetBtn.className = 'complex-action-btn';
+  resetBtn.textContent = '重置';
+  resetBtn.style.flex = '1';
+  resetBtn.style.padding = '6px 0';
+  resetBtn.style.border = 'none';
+  resetBtn.style.borderRadius = '8px';
+  resetBtn.style.cursor = 'pointer';
+  resetBtn.style.fontSize = '14px';
+  resetBtn.style.fontWeight = '600';
+  resetBtn.style.background = '#e2e8f0';
+  resetBtn.style.color = '#334155';
+
+  actions.appendChild(solveBtn);
+  actions.appendChild(resetBtn);
+  panel.appendChild(actions);
+
+  const result = document.createElement('div');
+  result.setAttribute('aria-label', '方程求解结果');
+  result.style.minHeight = '24px';
+  result.style.fontSize = '14px';
+  result.style.fontWeight = '600';
+  result.style.lineHeight = '1.6';
+  result.style.color = '#334155';
+  result.style.wordBreak = 'break-all';
+  panel.appendChild(result);
+
+  const hint = document.createElement('div');
+  hint.textContent = 'a ≠ 0；Δ>0 两实根，Δ=0 重根，Δ<0 共轭复根；a=0 提示非二次方程';
+  hint.style.marginTop = '4px';
+  hint.style.fontSize = '11.5px';
+  hint.style.lineHeight = '1.5';
+  hint.style.color = '#64748b';
+  panel.appendChild(hint);
+
+  host.appendChild(panel);
+
+  /** 把结果行设为普通样式文本。 */
+  function setResultText(msg) {
+    result.textContent = msg;
+    result.style.color = '#334155';
+  }
+
+  /** 把结果行设为错误样式文本。 */
+  function setResultError(msg) {
+    result.textContent = msg;
+    result.style.color = '#dc2626';
+  }
+
+  /** 求解并回写主屏 / 副屏 / 历史记录。 */
+  function handleSolve() {
+    const a = quadParseCoef(fieldA.input.value);
+    const b = quadParseCoef(fieldB.input.value);
+    const c = quadParseCoef(fieldC.input.value);
+
+    if (a === null || b === null || c === null) {
+      setResultError('错误：系数必须都是有限数字，不能为空或非法');
+      return;
+    }
+
+    const r = solveQuadratic(a, b, c);
+    if (!r.ok) {
+      setResultError(`错误：${r.reason}`);
+      return;
+    }
+
+    const textLine = `Δ = ${r.delta}；x₁ = ${r.x1}，x₂ = ${r.x2}（${r.note}）`;
+    setResultText(textLine);
+
+    // 同步到主屏结果，方便继续用已有运算/复制等功能
+    if (typeof text !== 'undefined' && typeof show === 'function') {
+      text = r.x1;
+      waiting = true;
+      canRepeat = false;
+      if (typeof showSub === 'function') {
+        showSub(`Δ=${r.delta}  x₁=${r.x1}  x₂=${r.x2}`);
+      }
+      show();
+    }
+
+    // 写入既有历史记录（若函数存在）
+    if (typeof recordHistory === 'function') {
+      const line = `${quadNum(a)}x² + ${quadNum(b)}x + ${quadNum(c)} = 0`;
+      try {
+        recordHistory(line, r.x1);
+      } catch (e) {
+        // 静默兜底：历史记录不可用不影响求解
+      }
+    }
+  }
+
+  /** 重置输入与结果。 */
+  function handleReset() {
+    fieldA.input.value = '';
+    fieldB.input.value = '';
+    fieldC.input.value = '';
+    setResultText('');
+  }
+
+  solveBtn.addEventListener('click', handleSolve);
+  resetBtn.addEventListener('click', handleReset);
+
+  // 面板显隐切换
+  quadToggleButton.addEventListener('click', () => {
+    panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+    if (typeof showSub === 'function') {
+      showSub(panel.style.display === 'none' ? '方程面板已收起' : '方程面板已展开：输入 a、b、c 后点求解');
+    }
+  });
+
+  // 阻止输入框里的物理按键泄漏到计算器（复用复数面板的做法）
+  document.addEventListener('keydown', (e) => {
+    const target = e.target;
+    if (!target || (target.tagName !== 'INPUT' && target.tagName !== 'SELECT')) {
+      return;
+    }
+    if (!panel.contains(target)) {
+      return;
+    }
+    e.stopImmediatePropagation();
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleSolve();
+    }
+  }, true);
+})();
